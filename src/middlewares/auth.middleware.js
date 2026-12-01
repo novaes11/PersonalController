@@ -44,6 +44,13 @@ async function requireAuth(req, res, next) {
 
     req.user = user;
     req.userId = user.id;
+
+    // SEC-06: Impede cache compartilhado em proxies/CDNs (Vercel Edge) de respostas privadas por usuário
+    if (typeof res.setHeader === 'function') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Vary', 'Authorization');
+    }
+
     return next();
   } catch (err) {
     return res.status(500).json({

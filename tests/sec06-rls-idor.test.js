@@ -498,5 +498,23 @@ describe('SEC-06 — Auditoria RLS e Isolamento Estrito Multi-Tenant (Anti-IDOR)
         (await request(app).delete('/api/categories/not-a-valid-uuid').set('Authorization', `Bearer ${tokenA}`)).statusCode
       ).toBe(400);
     });
+
+    it('deve emitir cabeçalhos Cache-Control: private, no-store e Vary: Authorization em endpoints autenticados', async () => {
+      const endpoints = [
+        '/api/auth/me',
+        '/api/categories',
+        '/api/transactions',
+        '/api/portfolio/consolidated'
+      ];
+
+      for (const endpoint of endpoints) {
+        const res = await request(app)
+          .get(endpoint)
+          .set('Authorization', `Bearer ${tokenA}`);
+        expect(res.statusCode).toBe(200);
+        expect(res.headers['cache-control']).toBe('private, no-store');
+        expect(String(res.headers['vary'] || '')).toContain('Authorization');
+      }
+    });
   });
 });

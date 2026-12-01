@@ -577,6 +577,11 @@ function createLocalQueryBuilder(tableName, authContext = { authUid: null, isAdm
       filters.push(row => row[column] === value);
       return builder;
     },
+    in(column, values) {
+      const allowedValues = new Set(Array.isArray(values) ? values : []);
+      filters.push(row => allowedValues.has(row[column]));
+      return builder;
+    },
     or(orExpression) {
       const clauses = String(orExpression || '').split(',').map(s => s.trim());
       filters.push(row =>

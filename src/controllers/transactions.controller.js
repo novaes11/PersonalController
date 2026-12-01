@@ -38,9 +38,13 @@ async function assertAccessibleCategories(supabase, userId, categoryIds = []) {
     return { ok: true };
   }
 
-  const catQuery = supabase
+  let catQuery = supabase
     .from('categories')
     .select('id, user_id');
+
+  if (typeof catQuery.in === 'function') {
+    catQuery = catQuery.in('id', uniqueIds);
+  }
 
   const { data, error } = typeof catQuery.or === 'function'
     ? await catQuery.or(`user_id.is.null,user_id.eq.${userId}`)
