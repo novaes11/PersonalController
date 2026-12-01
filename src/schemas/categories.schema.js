@@ -32,6 +32,14 @@ const updateCategorySchema = z.object({
   message: 'Campos adicionais não permitidos na atualização de categoria (Mass Assignment bloqueado)'
 });
 
+// Schema estrito para parâmetros de consulta na listagem de categorias (SEC-04 & SEC-06)
+// Rejeita tentativa de spoofing via ?user_id=... ou parâmetros arbitrários.
+const listCategoriesQuerySchema = z.object({
+  type: z.string().optional()
+}).strict({
+  message: 'Parâmetros de consulta não permitidos na listagem de categorias (Mass Assignment bloqueado)'
+});
+
 // Sanitizador de resposta de categoria para evitar vazamento de metadados internos
 function sanitizeCategory(category) {
   if (!category) return null;
@@ -49,5 +57,6 @@ function sanitizeCategory(category) {
 module.exports = {
   createCategorySchema,
   updateCategorySchema,
+  listCategoriesQuerySchema,
   sanitizeCategory
 };

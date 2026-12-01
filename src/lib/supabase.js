@@ -253,7 +253,85 @@ function getLocalDevStore() {
   return localDevStore;
 }
 
-function createLocalQueryBuilder(tableName) {
+function resolveLocalAuthUserId(bearerToken) {
+  const tokenToCheck = String(bearerToken || '').trim();
+  if (
+    !tokenToCheck ||
+    tokenToCheck === 'token_invalido' ||
+    localDevStore.revokedTokens.has(tokenToCheck)
+  ) {
+    return null;
+  }
+
+  const storedSession = localDevStore.sessionsByToken.get(tokenToCheck);
+  if (storedSession) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (storedSession.expires_at && storedSession.expires_at <= nowSec) {
+      localDevStore.sessionsByToken.delete(tokenToCheck);
+      return null;
+    }
+    return storedSession.user?.id || null;
+  }
+
+  const decoded = decodeFallbackJwt(tokenToCheck);
+  return decoded?.id || null;
+}
+
+function isCategoryAccessibleToUser(categoryId, authUid) {
+  if (categoryId === null || categoryId === undefined) return true;
+  const cat = (localDevStore.tables.categories || []).find(c => c.id === categoryId);
+  if (!cat) return false;
+  return (
+    cat.user_id === null ||
+    cat.user_id === undefined ||
+    (authUid !== null && cat.user_id === authUid)
+  );
+}
+
+/**
+ * Avalia políticas de Row Level Security (RLS) equivalentes às migrations do Supabase (SEC-06).
+ */
+function evaluateLocalRls(tableName, op, row, authContext = {}) {
+  if (authContext.isAdmin) {
+    return true;
+  }
+
+  const uid = authContext.authUid || null;
+  if (!row || typeof row !== 'object') {
+    return false;
+  }
+
+  switch (tableName) {
+    case 'users':
+      return Boolean(uid && row.id === uid);
+
+    case 'categories':
+      if (op === 'select') {
+        return row.user_id === null || row.user_id === undefined || Boolean(uid && row.user_id === uid);
+      }
+      // INSERT / UPDATE / DELETE proibidos em categorias do sistema (user_id IS NULL) ou de terceiros
+      return Boolean(uid && row.user_id !== null && row.user_id !== undefined && row.user_id === uid);
+
+    case 'transactions':
+      if (op === 'select' || op === 'delete' || op === 'update_using') {
+        return Boolean(uid && row.user_id === uid);
+      }
+      // INSERT / UPDATE WITH CHECK: exige ownership + categoria acessível (sistema ou própria)
+      return Boolean(uid && row.user_id === uid && isCategoryAccessibleToUser(row.category_id, uid));
+
+    case 'portfolio_positions':
+      return Boolean(uid && row.user_id === uid);
+
+    case 'assets':
+      // Catálogo global somente-leitura para anon/authenticated; escritas somente via service_role (isAdmin)
+      return op === 'select';
+
+    default:
+      return false;
+  }
+}
+
+function createLocalQueryBuilder(tableName, authContext = { authUid: null, isAdmin: false }) {
   const getTable = () => {
     if (!localDevStore.tables[tableName]) {
       localDevStore.tables[tableName] = [];
@@ -278,7 +356,11 @@ function createLocalQueryBuilder(tableName) {
       cloned.category_id &&
       (!cloned.category || String(selectColumns).includes('categories'))
     ) {
-      const cat = (localDevStore.tables.categories || []).find(c => c.id === cloned.category_id) || null;
+      const cat = (localDevStore.tables.categories || []).find(
+        c =>
+          c.id === cloned.category_id &&
+          (c.user_id === null || c.user_id === undefined || c.user_id === cloned.user_id)
+      ) || null;
       cloned.category = cat
         ? {
             id: cat.id,
@@ -304,19 +386,36 @@ function createLocalQueryBuilder(tableName) {
     return filters.every(fn => fn(row));
   }
 
+  function rlsViolationError() {
+    return {
+      data: null,
+      error: {
+        code: '42501',
+        message: `new row violates row-level security policy for table "${tableName}"`
+      }
+    };
+  }
+
   function execute() {
     const table = getTable();
 
     if (operation === 'insert') {
       const items = Array.isArray(payloadData) ? payloadData : [payloadData];
       const nowIso = new Date().toISOString();
-      const inserted = items.map(item => {
-        const record = {
-          id: item.id || crypto.randomUUID(),
-          created_at: item.created_at || nowIso,
-          updated_at: item.updated_at || nowIso,
-          ...item
-        };
+      const candidates = items.map(item => ({
+        id: item.id || crypto.randomUUID(),
+        created_at: item.created_at || nowIso,
+        updated_at: item.updated_at || nowIso,
+        ...item
+      }));
+
+      for (const candidate of candidates) {
+        if (!evaluateLocalRls(tableName, 'insert', candidate, authContext)) {
+          return rlsViolationError();
+        }
+      }
+
+      const inserted = candidates.map(record => {
         table.push(record);
         return enrichRow(record);
       });
@@ -331,20 +430,40 @@ function createLocalQueryBuilder(tableName) {
       const items = Array.isArray(payloadData) ? payloadData : [payloadData];
       const conflictKey = upsertOptions.onConflict || 'id';
       const nowIso = new Date().toISOString();
-      const upserted = items.map(item => {
+      const planned = [];
+
+      for (const item of items) {
         const existingIdx = table.findIndex(r => r[conflictKey] && r[conflictKey] === item[conflictKey]);
         if (existingIdx >= 0) {
-          table[existingIdx] = { ...table[existingIdx], ...item, updated_at: nowIso };
-          return enrichRow(table[existingIdx]);
+          const merged = { ...table[existingIdx], ...item, updated_at: nowIso };
+          if (
+            !evaluateLocalRls(tableName, 'update_using', table[existingIdx], authContext) ||
+            !evaluateLocalRls(tableName, 'update_check', merged, authContext)
+          ) {
+            return rlsViolationError();
+          }
+          planned.push({ existingIdx, record: merged });
+        } else {
+          const created = {
+            id: item.id || crypto.randomUUID(),
+            created_at: item.created_at || nowIso,
+            updated_at: item.updated_at || nowIso,
+            ...item
+          };
+          if (!evaluateLocalRls(tableName, 'insert', created, authContext)) {
+            return rlsViolationError();
+          }
+          planned.push({ existingIdx: -1, record: created });
         }
-        const created = {
-          id: item.id || crypto.randomUUID(),
-          created_at: item.created_at || nowIso,
-          updated_at: item.updated_at || nowIso,
-          ...item
-        };
-        table.push(created);
-        return enrichRow(created);
+      }
+
+      const upserted = planned.map(({ existingIdx, record }) => {
+        if (existingIdx >= 0) {
+          table[existingIdx] = record;
+        } else {
+          table.push(record);
+        }
+        return enrichRow(record);
       });
 
       if (returnMode === 'single' || returnMode === 'maybeSingle') {
@@ -355,13 +474,26 @@ function createLocalQueryBuilder(tableName) {
 
     if (operation === 'update') {
       const nowIso = new Date().toISOString();
-      const updated = [];
+      const plannedUpdates = [];
+
       for (let i = 0; i < table.length; i++) {
-        if (matchesFilters(table[i])) {
-          table[i] = { ...table[i], ...payloadData, updated_at: nowIso };
-          updated.push(enrichRow(table[i]));
+        if (
+          matchesFilters(table[i]) &&
+          evaluateLocalRls(tableName, 'update_using', table[i], authContext)
+        ) {
+          const candidate = { ...table[i], ...payloadData, updated_at: nowIso };
+          if (!evaluateLocalRls(tableName, 'update_check', candidate, authContext)) {
+            return rlsViolationError();
+          }
+          plannedUpdates.push({ index: i, record: candidate });
         }
       }
+
+      const updated = plannedUpdates.map(({ index, record }) => {
+        table[index] = record;
+        return enrichRow(record);
+      });
+
       if (returnMode === 'single' || returnMode === 'maybeSingle') {
         return { data: updated[0] || null, error: null };
       }
@@ -372,7 +504,10 @@ function createLocalQueryBuilder(tableName) {
       const deleted = [];
       const remaining = [];
       for (const row of table) {
-        if (matchesFilters(row)) {
+        if (
+          matchesFilters(row) &&
+          evaluateLocalRls(tableName, 'delete', row, authContext)
+        ) {
           deleted.push(enrichRow(row));
         } else {
           remaining.push(row);
@@ -386,7 +521,9 @@ function createLocalQueryBuilder(tableName) {
     }
 
     // operation === 'select'
-    let results = table.filter(matchesFilters).map(enrichRow);
+    let results = table
+      .filter(row => evaluateLocalRls(tableName, 'select', row, authContext) && matchesFilters(row))
+      .map(enrichRow);
 
     if (orders.length > 0) {
       results.sort((a, b) => {
@@ -492,7 +629,7 @@ function createLocalQueryBuilder(tableName) {
  * Cria um cliente Supabase local em memória compatível com a API do @supabase/supabase-js.
  * Usado automaticamente quando SUPABASE_ANON_KEY não está configurada ou quando há falha de rede no preview.
  */
-function createLocalDevSupabaseClient(req) {
+function createLocalDevSupabaseClient(req, { isAdmin = false } = {}) {
   const authHeader = req?.headers?.authorization;
   const activeBearer = authHeader && authHeader.startsWith('Bearer ')
     ? authHeader.slice(7).trim()
@@ -629,7 +766,8 @@ function createLocalDevSupabaseClient(req) {
       }
     },
     from(tableName) {
-      return createLocalQueryBuilder(tableName);
+      const authUid = isAdmin ? null : resolveLocalAuthUserId(activeBearer);
+      return createLocalQueryBuilder(tableName, { authUid, isAdmin });
     }
   };
 }
@@ -710,7 +848,7 @@ function wrapSupabaseClientWithFallback(rawClient, req) {
 
     from(table) {
       if (serverNetworkFallbackActive) {
-        return createLocalQueryBuilder(table);
+        return fallbackClient.from(table);
       }
       return rawClient.from(table);
     }
@@ -759,7 +897,7 @@ function getSupabaseClient(req) {
  */
 function getSupabaseAdminClient() {
   if (!isSupabaseConfigured() || serverNetworkFallbackActive) {
-    return createLocalDevSupabaseClient();
+    return createLocalDevSupabaseClient(null, { isAdmin: true });
   }
 
   const supabaseUrl = resolveSupabaseUrl();
