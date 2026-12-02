@@ -1,4 +1,5 @@
 const { getSupabaseClient } = require('../lib/supabase');
+const { isValidUuid } = require('../middlewares/auth.middleware');
 const {
   getQuotesForAssets,
   getCachedQuote,
@@ -9,6 +10,11 @@ const {
   consolidatedQuerySchema,
   sanitizeConsolidatedPortfolio
 } = require('../schemas/portfolio.schema');
+
+function getAuthenticatedUserId(req) {
+  const userId = req?.user?.id;
+  return isValidUuid(userId) ? userId.trim() : null;
+}
 
 function formatZodIssues(issues) {
   return issues.map(i => {
@@ -33,6 +39,11 @@ function round2(value) {
  */
 async function getConsolidatedPortfolio(req, res) {
   try {
+    const userId = getAuthenticatedUserId(req);
+    if (!userId) {
+      return res.status(401).json({ status: 'error', message: 'Usuário não autenticado' });
+    }
+
     const queryValidation = consolidatedQuerySchema.safeParse(req.query || {});
     if (!queryValidation.success) {
       return res.status(400).json({
@@ -45,23 +56,25 @@ async function getConsolidatedPortfolio(req, res) {
     const forceRefresh = queryValidation.data.refresh === 'true';
     const supabase = getSupabaseClient(req);
 
-    // AuthZ: Filtra estritamente pelas posições do usuário autenticado (req.user.id)
+    // AuthZ (SEC-06): Filtra estritamente pelas posições do usuário autenticado (req.user.id)
     const { data: rawPositions, error } = await supabase
       .from('portfolio_positions')
       .select('id, user_id, asset_id, quantity, average_price, notes, updated_at, asset:assets(id, ticker, name, asset_type, current_price, currency, last_price_update)')
-      .eq('user_id', req.user.id);
+      .eq('user_id', userId);
 
     if (error) {
       return res.status(500).json({ status: 'error', message: error.message });
     }
 
-    const positionsList = rawPositions || [];
+    const positionsList = (rawPositions || []).filter(
+      pos => pos && (!pos.user_id || pos.user_id === userId)
+    );
 
     if (positionsList.length === 0) {
       return res.status(200).json({
         status: 'ok',
         data: sanitizeConsolidatedPortfolio({
-          user_id: req.user.id,
+          user_id: userId,
           total_portfolio_value: 0,
           total_invested_value: 0,
           total_profit_loss: 0,
@@ -208,7 +221,7 @@ async function getConsolidatedPortfolio(req, res) {
     return res.status(200).json({
       status: 'ok',
       data: sanitizeConsolidatedPortfolio({
-        user_id: req.user.id,
+        user_id: userId,
         total_portfolio_value: totalPortfolioValue,
         total_invested_value: totalInvestedValue,
         total_profit_loss: totalProfitLoss,

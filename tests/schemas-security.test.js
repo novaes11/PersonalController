@@ -7,16 +7,24 @@ const {
 const {
   createCategorySchema,
   updateCategorySchema,
+  listCategoriesQuerySchema,
   sanitizeCategory
 } = require('../src/schemas/categories.schema');
 
 const {
   createTransactionSchema,
   updateTransactionSchema,
+  parsePdfStatementSchema,
+  batchCreateTransactionsSchema,
+  listTransactionsQuerySchema,
   sanitizeTransaction
 } = require('../src/schemas/transactions.schema');
 
-describe('Blindagem de Schemas e Mass Assignment (SEC-04)', () => {
+const {
+  consolidatedQuerySchema
+} = require('../src/schemas/portfolio.schema');
+
+describe('Blindagem de Schemas e Mass Assignment (SEC-04 & SEC-06)', () => {
   describe('Auth Schemas - .strict()', () => {
     it('signupSchema deve rejeitar payload com role ou campos não declarados', () => {
       const payload = {
@@ -89,6 +97,16 @@ describe('Blindagem de Schemas e Mass Assignment (SEC-04)', () => {
       expect(result.error.issues[0].code).toBe('unrecognized_keys');
     });
 
+    it('listCategoriesQuerySchema deve rejeitar user_id e parâmetros arbitrários (SEC-06)', () => {
+      const result = listCategoriesQuerySchema.safeParse({
+        type: 'EXPENSE',
+        user_id: '99999999-9999-4999-a999-999999999999'
+      });
+      expect(result.success).toBe(false);
+      expect(result.error.issues[0].code).toBe('unrecognized_keys');
+      expect(result.error.issues[0].keys).toContain('user_id');
+    });
+
     it('sanitizeCategory deve formatar categoria sem vazar campos internos', () => {
       const rawCategory = {
         id: '55555555-5555-4555-a555-555555555555',
@@ -107,7 +125,7 @@ describe('Blindagem de Schemas e Mass Assignment (SEC-04)', () => {
     });
   });
 
-  describe('Transactions Schemas - .strict()', () => {
+  describe('Transactions & Portfolio Schemas - .strict()', () => {
     it('createTransactionSchema deve rejeitar user_id, id, role e created_at', () => {
       const payload = {
         amount: 50.00,
@@ -134,6 +152,46 @@ describe('Blindagem de Schemas e Mass Assignment (SEC-04)', () => {
       const result = updateTransactionSchema.safeParse(payload);
       expect(result.success).toBe(false);
       expect(result.error.issues[0].code).toBe('unrecognized_keys');
+    });
+
+    it('listTransactionsQuerySchema deve rejeitar user_id e validar formato de filtros (SEC-06)', () => {
+      const spoofed = listTransactionsQuerySchema.safeParse({
+        limit: '10',
+        user_id: '99999999-9999-4999-a999-999999999999'
+      });
+      expect(spoofed.success).toBe(false);
+      expect(spoofed.error.issues[0].code).toBe('unrecognized_keys');
+      expect(spoofed.error.issues[0].keys).toContain('user_id');
+
+      const valid = listTransactionsQuerySchema.safeParse({
+        start_date: '2026-10-01',
+        end_date: '2026-10-31',
+        category_id: '55555555-5555-4555-a555-555555555555',
+        limit: '25',
+        offset: '0'
+      });
+      expect(valid.success).toBe(true);
+    });
+
+    it('parsePdfStatementSchema, batchCreateTransactionsSchema e consolidatedQuerySchema devem rejeitar user_id (SEC-06)', () => {
+      expect(parsePdfStatementSchema.safeParse({
+        raw_text: '05/10/2026 IFOOD -45,90',
+        user_id: '99999999-9999-4999-a999-999999999999'
+      }).success).toBe(false);
+
+      expect(batchCreateTransactionsSchema.safeParse({
+        user_id: '99999999-9999-4999-a999-999999999999',
+        transactions: [{ amount: 50, date: '2026-10-14' }]
+      }).success).toBe(false);
+
+      expect(batchCreateTransactionsSchema.safeParse({
+        transactions: [{ amount: 50, date: '2026-10-14', user_id: '99999999-9999-4999-a999-999999999999' }]
+      }).success).toBe(false);
+
+      expect(consolidatedQuerySchema.safeParse({
+        refresh: 'false',
+        user_id: '99999999-9999-4999-a999-999999999999'
+      }).success).toBe(false);
     });
 
     it('sanitizeTransaction deve manter campos de contrato e filtrar metadados internos', () => {

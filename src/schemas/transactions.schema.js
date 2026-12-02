@@ -57,6 +57,22 @@ const batchCreateTransactionsSchema = z.object({
   message: 'Campos adicionais não permitidos na importação em lote (Mass Assignment bloqueado)'
 });
 
+// Schema estrito para parâmetros de consulta na listagem de transações (SEC-04 & SEC-06)
+// Rejeita tentativa de spoofing via ?user_id=... ou parâmetros arbitrários.
+const listTransactionsQuerySchema = z.object({
+  start_date: z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'start_date deve estar no formato AAAA-MM-DD')
+    .optional(),
+  end_date: z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'end_date deve estar no formato AAAA-MM-DD')
+    .optional(),
+  category_id: z.string().uuid('category_id deve ser um UUID válido').optional(),
+  limit: z.coerce.number().int().min(1, 'limit deve ser um inteiro positivo').optional(),
+  offset: z.coerce.number().int().min(0, 'offset deve ser um inteiro maior ou igual a zero').optional()
+}).strict({
+  message: 'Parâmetros de consulta não permitidos na listagem de transações (Mass Assignment bloqueado)'
+});
+
 // Sanitizador de resposta de transação para evitar vazamento de metadados internos
 function sanitizeTransaction(tx) {
   if (!tx) return null;
@@ -84,5 +100,6 @@ module.exports = {
   updateTransactionSchema,
   parsePdfStatementSchema,
   batchCreateTransactionsSchema,
+  listTransactionsQuerySchema,
   sanitizeTransaction
 };

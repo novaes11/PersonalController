@@ -1,8 +1,15 @@
 const { getSupabaseClient } = require('../lib/supabase');
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value) {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
 /**
  * Middleware para proteger rotas autenticadas.
- * Valida o JWT enviado no cabeçalho Authorization com o Supabase Auth.
+ * Valida o JWT enviado no cabeçalho Authorization com o Supabase Auth
+ * e assegura que o identificador do usuário autenticado seja um UUID íntegro (SEC-06).
  */
 async function requireAuth(req, res, next) {
   try {
@@ -24,9 +31,11 @@ async function requireAuth(req, res, next) {
     }
 
     const supabase = getSupabaseClient(req);
-    const { data: { user }, error } = await supabase.auth.getUser(jwt);
+    const authRes = await supabase.auth.getUser(jwt);
+    const user = authRes?.data?.user;
+    const error = authRes?.error;
 
-    if (error || !user) {
+    if (error || !user || !isValidUuid(user.id)) {
       return res.status(401).json({
         status: 'error',
         message: 'Sessão expirada ou token inválido'
@@ -35,6 +44,13 @@ async function requireAuth(req, res, next) {
 
     req.user = user;
     req.userId = user.id;
+
+    // SEC-06: Impede cache compartilhado em proxies/CDNs (Vercel Edge) de respostas privadas por usuário
+    if (typeof res.setHeader === 'function') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Vary', 'Authorization');
+    }
+
     return next();
   } catch (err) {
     return res.status(500).json({
@@ -46,20 +62,22 @@ async function requireAuth(req, res, next) {
 
 /**
  * Middleware de Autorização (AuthZ) baseado em Roles (RBAC).
- * Exige que req.user esteja autenticado e contenha uma das roles permitidas.
+ * Exige que req.user esteja autenticado e contenha uma das roles permitidas
+ * exclusivamente em `app_metadata` (controlado pelo servidor; nunca `user_metadata`).
  * @param {string|string[]} roles 
  */
 function requireRole(roles = []) {
   const allowed = Array.isArray(roles) ? roles : [roles];
   return (req, res, next) => {
-    if (!req.user) {
+    if (!req.user || !isValidUuid(req.user.id)) {
       return res.status(401).json({
         status: 'error',
         message: 'Autenticação necessária para esta operação'
       });
     }
 
-    const userRole = req.user.app_metadata?.role || req.user.user_metadata?.role || 'user';
+    // SEC-06: Nunca confiar em user_metadata.role (editável pelo próprio cliente no Supabase Auth)
+    const userRole = req.user.app_metadata?.role || 'user';
     if (!allowed.includes(userRole)) {
       return res.status(403).json({
         status: 'error',
@@ -82,8 +100,9 @@ async function optionalAuth(req, res, next) {
       const jwt = authHeader.slice(7).trim();
       if (jwt) {
         const supabase = getSupabaseClient(req);
-        const { data: { user } } = await supabase.auth.getUser(jwt);
-        if (user) {
+        const authRes = await supabase.auth.getUser(jwt);
+        const user = authRes?.data?.user;
+        if (user && isValidUuid(user.id)) {
           req.user = user;
           req.userId = user.id;
         }
@@ -98,5 +117,6 @@ async function optionalAuth(req, res, next) {
 module.exports = {
   requireAuth,
   requireRole,
-  optionalAuth
+  optionalAuth,
+  isValidUuid
 };
