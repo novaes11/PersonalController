@@ -1,9 +1,14 @@
 const { getDesignTokensCss } = require('../styles/designSystem');
 const { renderAuthViewMarkup } = require('../components/AuthView');
+const {
+  SUN_ICON_SVG,
+  MOON_ICON_SVG,
+  getThemeToggleMeta
+} = require('../components/AppShell');
 
 /**
  * Gera o documento HTML5 completo da Tela de Autenticação (/login, /signup)
- * Mobile-First com suporte a 1 Clique para Modo Demo (E05.T03).
+ * Mobile-First com suporte a 1 Clique para Modo Demo (E05.T03) e alternância de tema (UI-02).
  *
  * @param {object} options
  * @param {'login'|'signup'} [options.mode='login']
@@ -22,7 +27,8 @@ function renderLandingPage(options = {}) {
     theme = 'dark'
   } = options;
 
-  const normalizedTheme = theme === 'light' ? 'light' : 'dark';
+  const themeMeta = getThemeToggleMeta(theme);
+  const normalizedTheme = themeMeta.normalizedTheme;
   const themeColor = normalizedTheme === 'light' ? '#F8FAFC' : '#0F172A';
   const tokensCss = getDesignTokensCss(); // allowlist-secret
 
@@ -66,6 +72,19 @@ function renderLandingPage(options = {}) {
       }
     };
   </script>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('pc_theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+          if (document.documentElement.classList) {
+            document.documentElement.classList.toggle('dark', saved === 'dark');
+          }
+        }
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- Design Tokens Oficiais -->
   <style id="pc-design-tokens">
@@ -92,9 +111,51 @@ ${tokensCss}
       background-color: var(--bg-canvas, #F8FAFC);
       color: var(--text-primary, #020617);
     }
+
+    [data-theme="light"] .bg-slate-950,
+    [data-theme="light"] .bg-slate-950\\/60,
+    [data-theme="light"] .bg-slate-900,
+    [data-theme="light"] .bg-slate-900\\/95,
+    [data-theme="light"] .bg-slate-900\\/90,
+    [data-theme="light"] .bg-slate-800,
+    [data-theme="light"] .bg-slate-800\\/80 {
+      background-color: var(--bg-surface) !important;
+    }
+
+    [data-theme="light"] .border-slate-800,
+    [data-theme="light"] .border-slate-700 {
+      border-color: var(--border-subtle) !important;
+    }
+
+    [data-theme="light"] .text-white,
+    [data-theme="light"] .text-slate-100,
+    [data-theme="light"] .text-slate-50 {
+      color: var(--text-primary) !important;
+    }
+
+    [data-theme="light"] .text-slate-400,
+    [data-theme="light"] .text-slate-300,
+    [data-theme="light"] .text-slate-200 {
+      color: var(--text-secondary) !important;
+    }
   </style>
 </head>
-<body class="min-h-screen flex items-center justify-center p-4">
+<body class="min-h-screen flex items-center justify-center p-4 relative">
+  <div class="fixed top-4 right-4 z-30">
+    <button
+      type="button"
+      data-testid="landing-theme-toggle-btn"
+      data-theme-toggle="global"
+      aria-label="Alternar tema"
+      aria-pressed="${themeMeta.ariaPressed}"
+      title="${themeMeta.actionTitle}"
+      class="touch-target inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-700 bg-slate-800 text-xs font-medium text-slate-200 hover:bg-slate-700 transition-colors shadow-sm"
+      style="min-height: 44px; min-width: 44px;"
+    >
+      <span data-theme-icon="true" class="inline-flex items-center justify-center">${themeMeta.iconSvg}</span>
+      <span data-theme-label="true" class="hidden sm:inline">${themeMeta.shortLabel}</span>
+    </button>
+  </div>
   <main class="w-full max-w-md mx-auto">
     ${authContentHtml}
   </main>
@@ -102,6 +163,48 @@ ${tokensCss}
   <script>
     (function () {
       const STORAGE_KEY = 'pc_auth_session';
+      const THEME_STORAGE_KEY = 'pc_theme';
+      const THEME_SUN_SVG = ${JSON.stringify(SUN_ICON_SVG)};
+      const THEME_MOON_SVG = ${JSON.stringify(MOON_ICON_SVG)};
+
+      let activeTheme = '${normalizedTheme}';
+      function applyLandingTheme(nextTheme) {
+        activeTheme = nextTheme === 'light' ? 'light' : 'dark';
+        const isLight = activeTheme === 'light';
+        document.documentElement.setAttribute('data-theme', activeTheme);
+        if (document.documentElement.classList) {
+          document.documentElement.classList.toggle('dark', !isLight);
+        }
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute('content', isLight ? '#F8FAFC' : '#0F172A');
+        }
+        try {
+          localStorage.setItem(THEME_STORAGE_KEY, activeTheme);
+        } catch (err) {}
+        document.querySelectorAll('[data-theme-toggle="global"]').forEach(function (btn) {
+          btn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+          btn.setAttribute('title', isLight ? 'Ativar modo escuro' : 'Ativar modo claro');
+          const iconEl = btn.querySelector('[data-theme-icon]');
+          if (iconEl) iconEl.innerHTML = isLight ? THEME_MOON_SVG : THEME_SUN_SVG;
+          const labelEl = btn.querySelector('[data-theme-label]');
+          if (labelEl) labelEl.textContent = isLight ? 'Escuro' : 'Claro';
+        });
+      }
+
+      try {
+        const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          activeTheme = savedTheme;
+        }
+      } catch (err) {}
+      applyLandingTheme(activeTheme);
+
+      document.querySelectorAll('[data-theme-toggle="global"]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          applyLandingTheme(activeTheme === 'dark' ? 'light' : 'dark');
+        });
+      });
 
       const EYE_ICON_SVG = '<svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
       const EYE_OFF_ICON_SVG = '<svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>';
