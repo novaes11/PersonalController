@@ -1,5 +1,9 @@
 const { getDesignTokensCss } = require('../styles/designSystem');
-const { renderAppShellMarkup } = require('../components/AppShell');
+const {
+  renderAppShellMarkup,
+  SUN_ICON_SVG,
+  MOON_ICON_SVG
+} = require('../components/AppShell');
 const { renderDashboardViewMarkup } = require('../components/DashboardView');
 const { renderCashflowViewMarkup } = require('../components/CashflowView');
 const { renderPortfolioViewMarkup } = require('../components/PortfolioView');
@@ -105,6 +109,19 @@ function renderAppPage(options = {}) {
         }
       }
     };
+  </script>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('pc_theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+          if (document.documentElement.classList) {
+            document.documentElement.classList.toggle('dark', saved === 'dark');
+          }
+        }
+      } catch (e) {}
+    })();
   </script>
 
   <!-- Design Tokens Oficiais (E05.T01) -->
@@ -216,7 +233,7 @@ ${tokensCss}
 
   <div id="pc-toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <!-- Runtime Interativo SPA do Cliente (E06.T02, E06.T03 & E05.T06) -->
+  <!-- Runtime Interativo SPA do Cliente (E06.T02, E06.T03, E05.T06 & UI-02) -->
   <script>
     (function () {
       // Estado reativo em memória (E06.T02, E06.T03 & E05.T06)
@@ -292,6 +309,10 @@ ${tokensCss}
         OTHER: 'Outros'
       };
 
+      var THEME_SUN_SVG = ${JSON.stringify(SUN_ICON_SVG)};
+      var THEME_MOON_SVG = ${JSON.stringify(MOON_ICON_SVG)};
+      var GLOBAL_THEME_TOGGLE_SELECTOR = '[data-theme-toggle="global"], [data-testid="theme-toggle-btn"], [data-testid="sidebar-theme-toggle-btn"], [data-testid="desktop-header-theme-toggle-btn"]';
+
       // Exibição de Toasts Flutuantes Acessíveis
       function showToast(message, type) {
         var container = document.getElementById('pc-toast-container');
@@ -315,10 +336,14 @@ ${tokensCss}
         }, 2500);
       }
 
-      // Alternância de Tema (Dark / Light) com Persistência
+      // Alternância Global de Tema (Dark / Light) com Persistência e Sincronização de Ícones (UI-02)
       function applyTheme(nextTheme) {
         state.theme = nextTheme === 'light' ? 'light' : 'dark';
+        var isLight = state.theme === 'light';
         document.documentElement.setAttribute('data-theme', state.theme);
+        if (document.documentElement.classList) {
+          document.documentElement.classList.toggle('dark', !isLight);
+        }
         var appShell = document.querySelector('[data-testid="app-shell"]');
         if (appShell) appShell.setAttribute('data-theme', state.theme);
         var themeMeta = document.querySelector('meta[name="theme-color"]');
@@ -330,11 +355,23 @@ ${tokensCss}
           localStorage.setItem('pc_theme', state.theme);
         } catch (e) {}
 
-        document.querySelectorAll('[data-testid="theme-toggle-btn"], [data-testid="sidebar-theme-toggle-btn"]')
-          .forEach(function (btn) { btn.setAttribute('aria-pressed', state.theme === 'light' ? 'true' : 'false'); });
+        document.querySelectorAll(GLOBAL_THEME_TOGGLE_SELECTOR)
+          .forEach(function (btn) {
+            btn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+            btn.setAttribute('title', isLight ? 'Ativar modo escuro' : 'Ativar modo claro');
+            var iconHolder = btn.querySelector('[data-theme-icon]');
+            if (iconHolder) {
+              iconHolder.innerHTML = isLight ? THEME_MOON_SVG : THEME_SUN_SVG;
+            }
+            var labelHolder = btn.querySelector('[data-theme-label]');
+            if (labelHolder) {
+              labelHolder.textContent = isLight ? 'Escuro' : 'Claro';
+            }
+          });
 
         document.querySelectorAll('[data-theme-select]').forEach(function (btn) {
           var isSelected = btn.getAttribute('data-theme-select') === state.theme;
+          btn.setAttribute('aria-checked', isSelected ? 'true' : 'false');
           if (isSelected) {
             btn.classList.add('border-indigo-500', 'bg-slate-800/80');
             btn.classList.remove('border-slate-800', 'bg-slate-950/50');
@@ -358,7 +395,7 @@ ${tokensCss}
       } catch (e) {}
       applyTheme(state.theme);
 
-      document.querySelectorAll('[data-testid="theme-toggle-btn"], [data-testid="sidebar-theme-toggle-btn"]')
+      document.querySelectorAll(GLOBAL_THEME_TOGGLE_SELECTOR)
         .forEach(function (btn) { btn.addEventListener('click', toggleTheme); });
 
       document.querySelectorAll('[data-theme-select]').forEach(function (btn) {

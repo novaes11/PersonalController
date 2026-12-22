@@ -64,8 +64,25 @@ const PLUS_ICON_SVG =
 const REFRESH_ICON_SVG =
   '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>';
 
-const THEME_ICON_SVG =
-  '<svg aria-hidden="true" focusable="false" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+const THEME_STORAGE_KEY = 'pc_theme';
+
+const SUN_ICON_SVG =
+  '<svg aria-hidden="true" focusable="false" data-theme-icon-name="sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>';
+
+const MOON_ICON_SVG =
+  '<svg aria-hidden="true" focusable="false" data-theme-icon-name="moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+function getThemeToggleMeta(theme) {
+  const isLight = theme === 'light';
+  return {
+    normalizedTheme: isLight ? 'light' : 'dark',
+    isLight,
+    iconSvg: isLight ? MOON_ICON_SVG : SUN_ICON_SVG,
+    shortLabel: isLight ? 'Escuro' : 'Claro',
+    actionTitle: isLight ? 'Ativar modo escuro' : 'Ativar modo claro',
+    ariaPressed: isLight ? 'true' : 'false'
+  };
+}
 
 const BRAND_LOGO_SVG =
   '<svg aria-hidden="true" focusable="false" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>';
@@ -101,6 +118,7 @@ function renderAppShellMarkup({
 } = {}) {
   const validTab = ALL_NAV_ITEMS.some(item => item.id === activeTab) ? activeTab : 'overview';
   const currentNav = ALL_NAV_ITEMS.find(item => item.id === validTab) || PRIMARY_NAV_ITEMS[0];
+  const themeMeta = getThemeToggleMeta(theme);
   const accountLabel = user?.email
     ? escapeHtml(user.email)
     : user?.isDemo
@@ -171,7 +189,7 @@ function renderAppShellMarkup({
 
   return `<div
     data-testid="app-shell"
-    data-theme="${escapeHtml(theme)}"
+    data-theme="${escapeHtml(themeMeta.normalizedTheme)}"
     data-active-tab="${escapeHtml(validTab)}"
     class="min-h-screen flex flex-col md:flex-row bg-slate-950 text-slate-50"
     style="background-color: var(--bg-canvas); color: var(--text-primary); font-family: var(--font-sans);"
@@ -206,11 +224,14 @@ function renderAppShellMarkup({
         <button
           type="button"
           data-testid="theme-toggle-btn"
-          aria-label="Alternar tema claro ou escuro"
-          class="touch-target inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+          data-theme-toggle="global"
+          aria-label="Alternar tema"
+          aria-pressed="${themeMeta.ariaPressed}"
+          title="${escapeHtml(themeMeta.actionTitle)}"
+          class="touch-target inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 transition-colors"
           style="min-height: 44px; min-width: 44px;"
         >
-          ${THEME_ICON_SVG}
+          <span data-theme-icon="true" class="inline-flex items-center justify-center">${themeMeta.iconSvg}</span>
         </button>
       </div>
     </header>
@@ -278,11 +299,14 @@ function renderAppShellMarkup({
         <button
           type="button"
           data-testid="sidebar-theme-toggle-btn"
+          data-theme-toggle="global"
           aria-label="Alternar tema"
-          class="touch-target inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+          aria-pressed="${themeMeta.ariaPressed}"
+          title="${escapeHtml(themeMeta.actionTitle)}"
+          class="touch-target inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 transition-colors"
           style="min-height: 44px; min-width: 44px;"
         >
-          ${THEME_ICON_SVG}
+          <span data-theme-icon="true" class="inline-flex items-center justify-center">${themeMeta.iconSvg}</span>
         </button>
       </div>
     </aside>
@@ -295,10 +319,25 @@ function renderAppShellMarkup({
       class="flex-1 w-full md:pl-64 pb-24 pb-safe-bottom md:pb-8"
     >
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-6">
-        <div class="mb-4 md:mb-6 flex items-center justify-between">
+        <div class="mb-4 md:mb-6 flex items-center justify-between gap-4">
           <div>
             <h1 data-testid="active-view-title" class="text-xl md:text-2xl font-bold tracking-tight">${escapeHtml(currentNav.label)}</h1>
             <p data-testid="active-view-description" class="text-xs md:text-sm text-slate-300">${escapeHtml(currentNav.description)}</p>
+          </div>
+          <div data-testid="desktop-top-actions" class="hidden md:flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="desktop-header-theme-toggle-btn"
+              data-theme-toggle="global"
+              aria-label="Alternar tema"
+              aria-pressed="${themeMeta.ariaPressed}"
+              title="${escapeHtml(themeMeta.actionTitle)}"
+              class="touch-target inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-700 bg-slate-800 text-xs font-medium text-slate-200 hover:bg-slate-700 transition-colors"
+              style="min-height: 44px; min-width: 44px;"
+            >
+              <span data-theme-icon="true" class="inline-flex items-center justify-center">${themeMeta.iconSvg}</span>
+              <span data-theme-label="true">${escapeHtml(themeMeta.shortLabel)}</span>
+            </button>
           </div>
         </div>
         <div data-testid="app-shell-slot">${contentHtml}</div>
@@ -353,12 +392,13 @@ function createAppShellElement(React, props = {}) {
 
   const validTab = ALL_NAV_ITEMS.some(item => item.id === activeTab) ? activeTab : 'overview';
   const currentNav = ALL_NAV_ITEMS.find(item => item.id === validTab) || PRIMARY_NAV_ITEMS[0];
+  const themeMeta = getThemeToggleMeta(theme);
 
   return React.createElement(
     'div',
     {
       'data-testid': 'app-shell',
-      'data-theme': theme,
+      'data-theme': themeMeta.normalizedTheme,
       'data-active-tab': validTab,
       className: 'min-h-screen flex flex-col md:flex-row bg-slate-950 text-slate-50'
     },
@@ -394,11 +434,14 @@ function createAppShellElement(React, props = {}) {
           {
             type: 'button',
             'data-testid': 'theme-toggle-btn',
-            'aria-label': 'Alternar tema claro ou escuro',
+            'data-theme-toggle': 'global',
+            'aria-label': 'Alternar tema',
+            'aria-pressed': themeMeta.ariaPressed,
+            title: themeMeta.actionTitle,
             style: { minHeight: '44px', minWidth: '44px' },
             onClick: () => typeof onToggleTheme === 'function' && onToggleTheme()
           },
-          'Tema'
+          themeMeta.shortLabel
         )
       )
     ),
@@ -441,6 +484,20 @@ function createAppShellElement(React, props = {}) {
           },
           item.label
         )
+      ),
+      React.createElement(
+        'button',
+        {
+          type: 'button',
+          'data-testid': 'sidebar-theme-toggle-btn',
+          'data-theme-toggle': 'global',
+          'aria-label': 'Alternar tema',
+          'aria-pressed': themeMeta.ariaPressed,
+          title: themeMeta.actionTitle,
+          style: { minHeight: '44px', minWidth: '44px' },
+          onClick: () => typeof onToggleTheme === 'function' && onToggleTheme()
+        },
+        themeMeta.shortLabel
       )
     ),
     React.createElement(
@@ -450,7 +507,25 @@ function createAppShellElement(React, props = {}) {
         'data-testid': 'app-shell-main',
         className: 'flex-1 w-full md:pl-64 pb-24 pb-safe-bottom md:pb-8'
       },
-      React.createElement('h1', { 'data-testid': 'active-view-title' }, currentNav.label),
+      React.createElement(
+        'div',
+        { className: 'flex items-center justify-between gap-4' },
+        React.createElement('h1', { 'data-testid': 'active-view-title' }, currentNav.label),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            'data-testid': 'desktop-header-theme-toggle-btn',
+            'data-theme-toggle': 'global',
+            'aria-label': 'Alternar tema',
+            'aria-pressed': themeMeta.ariaPressed,
+            title: themeMeta.actionTitle,
+            style: { minHeight: '44px', minWidth: '44px' },
+            onClick: () => typeof onToggleTheme === 'function' && onToggleTheme()
+          },
+          themeMeta.shortLabel
+        )
+      ),
       React.createElement('div', { 'data-testid': 'app-shell-slot' }, children || null)
     ),
     React.createElement(
@@ -504,20 +579,43 @@ function createAppShellElement(React, props = {}) {
 }
 
 /**
- * Controlador de estado e navegação por teclado do App Shell (E05.T02).
+ * Controlador de estado e navegação por teclado do App Shell (E05.T02 & UI-02).
  */
 function createAppShellController({
   initialTab = 'overview',
-  initialTheme = 'dark',
+  initialTheme,
   user = null,
+  storage = null,
   onTabChange,
   onQuickAction,
   onRefresh,
   onThemeChange
 } = {}) {
+  function readStoredTheme() {
+    if (!storage || typeof storage.getItem !== 'function') return null;
+    try {
+      const saved = storage.getItem(THEME_STORAGE_KEY);
+      return saved === 'light' || saved === 'dark' ? saved : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function persistTheme(themeValue) {
+    if (!storage || typeof storage.setItem !== 'function') return;
+    try {
+      storage.setItem(THEME_STORAGE_KEY, themeValue);
+    } catch (_) {}
+  }
+
+  const resolvedInitialTheme =
+    initialTheme === 'light' || initialTheme === 'dark'
+      ? initialTheme
+      : (readStoredTheme() || 'dark');
+
   let state = {
     activeTab: ALL_NAV_ITEMS.some(item => item.id === initialTab) ? initialTab : 'overview',
-    theme: initialTheme === 'light' ? 'light' : 'dark',
+    theme: resolvedInitialTheme,
     user,
     isQuickActionOpen: false,
     isRefreshing: false
@@ -593,16 +691,32 @@ function createAppShellController({
     return getState();
   }
 
-  function toggleTheme() {
-    const nextTheme = state.theme === 'dark' ? 'light' : 'dark';
+  function setTheme(nextTheme) {
+    const normalized = nextTheme === 'light' ? 'light' : 'dark';
     state = {
       ...state,
-      theme: nextTheme
+      theme: normalized
     };
+    persistTheme(normalized);
     if (typeof onThemeChange === 'function') {
-      onThemeChange(nextTheme, getState());
+      onThemeChange(normalized, getState());
     }
-    return nextTheme;
+    return normalized;
+  }
+
+  function toggleTheme() {
+    return setTheme(state.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  function restoreTheme() {
+    const saved = readStoredTheme();
+    if (saved) {
+      state = {
+        ...state,
+        theme: saved
+      };
+    }
+    return state.theme;
   }
 
   async function triggerRefresh() {
@@ -639,7 +753,9 @@ function createAppShellController({
     handleKeyDown,
     triggerQuickAction,
     closeQuickAction,
+    setTheme,
     toggleTheme,
+    restoreTheme,
     triggerRefresh,
     getMarkup,
     breakpoints: MOBILE_FIRST_BREAKPOINTS
@@ -650,6 +766,10 @@ module.exports = {
   PRIMARY_NAV_ITEMS,
   EXPERIMENTAL_NAV_ITEMS,
   ALL_NAV_ITEMS,
+  THEME_STORAGE_KEY,
+  SUN_ICON_SVG,
+  MOON_ICON_SVG,
+  getThemeToggleMeta,
   renderAppShellMarkup,
   createAppShellElement,
   createAppShellController

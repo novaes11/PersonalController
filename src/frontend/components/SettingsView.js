@@ -66,6 +66,8 @@ function renderSettingsViewMarkup({
       <div class="mt-4 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Seleção de tema">
         <button
           type="button"
+          role="radio"
+          aria-checked="${theme === 'dark' ? 'true' : 'false'}"
           data-testid="settings-theme-dark-btn"
           data-theme-select="dark"
           class="touch-target p-4 rounded-xl border-2 ${
@@ -78,6 +80,8 @@ function renderSettingsViewMarkup({
         </button>
         <button
           type="button"
+          role="radio"
+          aria-checked="${theme === 'light' ? 'true' : 'false'}"
           data-testid="settings-theme-light-btn"
           data-theme-select="light"
           class="touch-target p-4 rounded-xl border-2 ${
