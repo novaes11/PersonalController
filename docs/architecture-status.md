@@ -1,25 +1,25 @@
-# Relatório Executivo de Status Arquitetural (MVP Architecture Status Report)
+# Relatório Executivo de Status Arquitetural (Architecture Status Report)
 
 **Documento:** Arquitetura do Sistema — Estado Atual e Decisões Técnicas  
 **Público-alvo:** Tech Leads, Staff Engineers e Arquitetos de Soluções  
 **Autor:** Document Generator (`specialized-document-generator` — Código 16.45)  
-**Versão:** 1.0.0 (Status Oficial do MVP)  
-**Data:** 11 de Outubro de 2026  
+**Versão:** 2.0.0 (MVP Concluído — Transição para V2)  
+**Data:** 22 de Dezembro de 2026  
 **Status do Sistema:** Operacional em Produção (`https://personalcontroller.vercel.app`)  
 
 ---
 
 ## 1. Sumário Executivo (Executive Summary)
 
-O **PersonalController** é uma plataforma distribuída de gestão financeira pessoal e consolidação de portfólio de investimentos (B3, Criptoativos e Câmbio), projetada sob a premissa de **custo zero de infraestrutura ($0/mês)** e **segurança defensiva desde o dia zero**.
+O **PersonalController** é um **Monolito Modular Serverless** de gestão financeira pessoal e consolidação de portfólio de investimentos (B3, FIIs, Criptoativos e Câmbio), projetado sob a premissa de **custo zero de infraestrutura ($0/mês)** e **segurança defensiva em profundidade**.
 
-Nesta fase do projeto, o sistema concluiu com sucesso o estágio de **Bootstrap Estrutural e Tracer Bullet**:
-* A esteira de integração contínua (CI) e entrega contínua (CD) está 100% automatizada.
-* A infraestrutura de backend está publicada na nuvem global da Vercel via funções serverless.
-* O modelo de banco de dados relacional foi iniciado no PostgreSQL 17 (Supabase) com isolamento nativo por Row Level Security (RLS).
-* O repositório conta com governança ativa contra vazamento de credenciais e auditoria de código via agentes autônomos.
+Nesta fase do projeto, o sistema concluiu o **MVP Técnico completo (Épicos 01 a 07 + Trilhas `SEC-01` a `SEC-06`, `AUTH-02/03` e `DX-01`)**:
+* A esteira de CI/CD, CodeQL (SAST), Cron de Cotações e sincronização Notion ↔ GitHub está 100% automatizada.
+* Backend REST, SPA isomórfica Mobile-First e documentação Swagger/OpenAPI (`/api/docs`) operam juntos na nuvem global da Vercel via função serverless Express 5.
+* O banco relacional PostgreSQL 17 (Supabase) possui 5 tabelas versionadas com **Row Level Security (RLS)** auditado e endurecido (`SEC-06`), além de validação `.strict()` (`SEC-04`) e Rate Limiting (`SEC-05`).
+* A suíte automatizada conta com **27 suítes e 224+ testes passando** (100% determinísticos).
 
-Este documento formaliza o estado técnico real do projeto, as decisões de arquitetura adotadas (ADRs), a topologia do sistema e o plano de evolução técnica.
+Este documento formaliza o estado técnico real do projeto, o estilo arquitetural adotado (**Monolito Modular Serverless + Camadas/MVC**, evoluindo incrementalmente para `controller → service → repository` na V2), as ADRs e o plano de evolução.
 
 ---
 
@@ -29,43 +29,42 @@ Este documento formaliza o estado técnico real do projeto, as decisões de arqu
 
 ```mermaid
 flowchart TD
-    subgraph Clients["Camada de Apresentação (Planejada)"]
-        SPA["Frontend SPA (React 18 + Vite)\n[Hospedagem: Vercel]"]
+    subgraph Clients["Camada de Apresentação (Ativa)"]
+        SPA["SPA Isomórfica Mobile-First (HTML5 + Tailwind CDN + Design Tokens)\n[Servida pela Vercel]"]
     end
 
     subgraph Edge["Camada de Borda & Roteamento (Ativa)"]
         Proxy["Vercel Edge Network / Reverse Proxy\n[Regras: vercel.json]"]
     end
 
-    subgraph Backend["Camada de Aplicação Serverless (Ativa)"]
-        API["Node.js Express 5.x API Gateway\n[Entrypoint: api/index.js & server.js]"]
+    subgraph Backend["Monolito Modular Serverless (Ativo)"]
+        API["Node.js Express 5.x (API REST + SSR/SPA + Swagger UI)\n[Entrypoint: api/index.js & server.js]"]
     end
 
     subgraph DataLayer["Camada de Dados & Segurança (Ativa)"]
         SupaAuth["Supabase Auth Engine\n[JWT Issuer & Sessões]"]
-        PG["PostgreSQL 17 Database\n[Tabelas: public.users / RLS Ativo]"]
+        PG["PostgreSQL 17 Database\n[users, categories, transactions, assets, portfolio_positions / RLS SEC-06]"]
     end
 
-    subgraph ExternalAPIs["Provedores Externos de Mercado (Integrados ao Modelo)"]
-        Brapi["Brapi.dev API\n[Ações B3]"]
-        Awesome["AwesomeAPI\n[Câmbio Fiat]"]
-        CoinGecko["CoinGecko API\n[Criptomoedas]"]
+    subgraph ExternalAPIs["Provedores Externos de Mercado (Ativos)"]
+        Brapi["Brapi.dev API\n[Ações & FIIs B3]"]
+        Awesome["AwesomeAPI\n[Câmbio Fiat & Criptoativos]"]
     end
 
     subgraph DevOps["Esteira de Engenharia & Governança (Ativa)"]
-        GHA["GitHub Actions Runners\n[CI Jest + CD Vercel + Squad IA]"]
+        GHA["GitHub Actions Runners\n[CI Jest + CodeQL + CD Vercel + Quotes Cron + Notion Sync]"]
         Notion["Notion API\n[Backlog & Task Board]"]
     end
 
-    SPA -.->|HTTPS / JSON| Proxy
-    Proxy -->|Rewrites /(.*)| API
+    SPA -->|HTTPS / JSON + HTML| Proxy
+    Proxy -->|"Rewrites /(.*)"| API
     API -->|PostgREST / Supabase Client| PG
     API -->|Validação de JWT| SupaAuth
-    API -.->|Cotações| Brapi
-    API -.->|Cotações| Awesome
-    API -.->|Cotações| CoinGecko
+    API -->|Cotações com Cache 30m| Brapi
+    API -->|Cotações com Cache 30m| Awesome
     GHA -->|Deploy Automático na main| Proxy
-    GHA -.->|Sync de Tarefas| Notion
+    GHA -->|Cron /cron/quotes| Proxy
+    GHA -->|Sync de Tarefas| Notion
 ```
 
 ---
@@ -194,19 +193,24 @@ PersonalController/
 
 ---
 
-## 6. Plano de Evolução Técnica & Recomendações
+## 6. Plano de Evolução Técnica (V2) & Decisão Arquitetural (ADR-06)
 
-Para a evolução das próximas sprints do MVP, o time de engenharia deve executar:
+### ADR-06: Consolidação do Monolito Modular Serverless (Evolução Incremental vs Hexagonal Pura)
+* **Contexto:** O MVP foi consolidado em Node.js/Express 5 (arquitetura em camadas / MVC adaptado para API REST + SPA isomórfica) com custo $0/mês na Vercel + Supabase Free Tier.
+* **Decisão:** Oficializar o **Node.js/Express 5 como Monolito Modular Serverless** (encerrando a ambiguidade histórica com Python/FastAPI/Celery) e evoluir **incrementalmente** os novos módulos da V2 para o padrão `controller (HTTP fino) → service (regras puras) → repository (acesso Supabase)`, sem rewrite big-bang para microsserviços ou Hexagonal completa.
+* **Consequências:** Preserva custo $0/mês, cold start mínimo e velocidade de entrega, enquanto desacopla regras financeiras complexas de `req`/`res`.
 
-1. **Sanitização do Gateway Express (P0):**
-   * Readicionar o middleware `express.json()` para suporte a requisições com payload.
-   * Instalar e configurar o pacote `cors`, consumindo a variável `process.env.CORS_ALLOWED_ORIGINS`.
-2. **Evolução do Schema de Dados (P0 — Tarefa `E02.T01`):**
-   * Criar migration para `categories` e `transactions` com foreign keys para `public.users(id)`.
-   * Implementar políticas de acesso RLS (`SEC-02`) para permitir que usuários autenticados façam CRUD exclusivo de suas transações.
-3. **Formalização da Decisão Node vs Python:**
-   * Atualizar o `docs/architecture-spec.md` para consolidar o Node.js como o backend do MVP ou explicitar o modelo híbrido (Node.js como BFF/Gateway e workers Python isolados caso necessário no futuro).
+### Próximos Épicos Planejados (V2)
+1. **Épico 08 — Gestão Completa de Carteira e Categorias no App:**
+   * CRUD completo de posições (`POST/PUT/DELETE /api/portfolio/positions`) + catálogo de ativos (`GET /api/portfolio/assets`) com `portfolio.repository.js` e `portfolio.service.js`.
+   * Gestão de posições na `PortfolioView` e CRUD de categorias customizadas na `SettingsView`.
+2. **Épico 09 — Inteligência Contábil & Planejamento Financeiro (`fintech-domain-free-tier`):**
+   * Deduplicação idempotente na importação de PDFs via `import_fingerprint`.
+   * Tabelas `public.budgets` e `public.recurring_transactions` com RLS alimentando Burn Rate e Liquidez de 15 dias reais.
+   * Separação de transferências entre contas próprias.
+3. **Épico 10 — Experiência Fricção Zero & Modularização Frontend:**
+   * Comando rápido (`Cmd/Ctrl + K`), alertas reais no `Inbox / Produtividade` e modularização progressiva do runtime de `renderAppPage.js`.
 
 ---
 
-*Documento formal gerado e revisado pelo Document Generator (16.45).*
+*Documento atualizado em conformidade com o planejamento V2 aprovado em 22/12/2026.*

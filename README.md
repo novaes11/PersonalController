@@ -80,16 +80,19 @@ PersonalController/
 │   └── architecture-spec.md       # Especificação técnica completa do MVP
 ├── squad/                         # Definição do Squad de Agentes de Engenharia e Produto
 ├── src/
-│   ├── controllers/               # Controladores REST
+│   ├── controllers/               # Controladores REST (auth, categories, transactions, portfolio, cron)
+│   ├── docs/                      # Especificação OpenAPI 3.0.3 e Swagger UI serverless-safe (DX-01)
 │   ├── frontend/                  # Componentes visuais, Design Tokens e App Shell SPA
-│   ├── middlewares/               # Rate limit (SEC-05), autenticação e tratamento de erros
-│   ├── routes/                    # Rotas da API e rota visual (/dashboard)
-│   ├── schemas/                   # Schemas Zod estritos (SEC-04)
-│   └── services/                  # Clientes Supabase, cotações e portfólio
+│   ├── lib/                       # Cliente Supabase com fallback local e paridade RLS (SEC-06)
+│   ├── middlewares/               # Rate limit (SEC-05), autenticação JWT/RBAC e cache privado (SEC-06)
+│   ├── routes/                    # Rotas da API e rotas visuais (/dashboard, /portfolio, /login)
+│   ├── schemas/                   # Schemas Zod estritos (SEC-04 & SEC-06)
+│   ├── services/                  # Parser PDF (E07.T01), cotações (Brapi/AwesomeAPI) e perfil Supabase
+│   └── workers/                   # Worker assíncrono de cotações de mercado
 ├── supabase/
-│   └── migrations/                # DDLs e políticas RLS versionadas
-├── tests/                         # Suíte de testes automatizados (17 suítes / 120 testes)
-├── server.js                      # Servidor Express
+│   └── migrations/                # DDLs e políticas RLS versionadas (5 migrations — SEC-06)
+├── tests/                         # Suíte de testes automatizados (27 suítes / 224+ testes)
+├── server.js                      # Servidor Express 5 (Monolito Modular Serverless)
 └── vercel.json                    # Configuração de roteamento da Vercel
 ```
 
@@ -127,6 +130,7 @@ npm test
 npm start
 ```
 - **API Health Check:** `http://localhost:3000/health`
+- **Documentação Interativa (Swagger UI):** `http://localhost:3000/api/docs` (OpenAPI JSON em `/api/docs.json`)
 - **Dashboard Visual SPA:** `http://localhost:3000/dashboard`
 
 ---
@@ -139,6 +143,7 @@ O projeto segue as diretrizes da **Auditoria AppSec de 19 Pontos**:
 * **SEC-03 (Validação JWT):** Validação server-side de tokens com permissões mínimas.
 * **SEC-04 (Blindagem contra Mass Assignment):** Schemas Zod configurados com `.strict()`.
 * **SEC-05 (Rate Limit & Hardening):** Limitação de taxa em rotas de autenticação e rotas gerais da API.
+* **SEC-06 (Isolamento Multi-Tenant & Anti-IDOR):** Auditoria completa de RLS em todas as 5 tabelas, imutabilidade das categorias padrão (`user_id IS NULL`), proteção contra IDOR via FK `category_id`, RBAC restrito a `app_metadata.role` e cabeçalhos `Cache-Control: private, no-store`.
 
 ---
 
